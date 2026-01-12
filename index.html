@@ -1,183 +1,132 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
 <meta charset="UTF-8">
 <title>Sigma FPS</title>
 <style>
-body {
-  margin:0; overflow:hidden; background:black;
-  touch-action:none;
-}
+body { margin:0; overflow:hidden; background:black; font-family:monospace }
+button { font-size:18px; padding:10px 20px }
 
 #menu {
   position:fixed; inset:0;
-  background:rgba(0,0,0,0.9);
-  color:white;
-  display:flex; flex-direction:column;
-  align-items:center; justify-content:center;
-  font-family:monospace; z-index:10;
+  background:rgba(0,0,0,.9);
+  color:white; display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:center;
+  gap:15px; z-index:10;
 }
 
 #hud {
-  position:fixed; bottom:20px; left:20px;
-  color:white; font-family:monospace;
+  position:fixed; top:10px; left:10px;
+  color:white; z-index:5;
 }
 
 #crosshair {
-  position:fixed; top:50%; left:50%;
+  position:fixed;
+  top:50%; left:50%;
   width:10px; height:10px;
   margin:-5px;
-  border:2px solid white; border-radius:50%;
-}
-
-/* MOBILE BUTTONS */
-.mobileBtn {
-  position:fixed;
-  right:25px;
-  width:70px; height:70px;
+  border:2px solid white;
   border-radius:50%;
-  font-size:24px;
   z-index:5;
 }
-#shootBtn { bottom:40px; }
-#jumpBtn { bottom:130px; }
-#adsBtn { bottom:220px; }
+
+/* MOBILE */
+.mobile {
+  position:fixed; bottom:20px;
+  z-index:5; font-size:20px;
+}
+#fwd { left:20px }
+#back { left:120px }
+#shoot { right:20px }
+#jump { right:120px }
+#reload { right:220px }
 </style>
 </head>
 <body>
 
 <div id="menu">
   <h1>SIGMA FPS</h1>
-  <button id="playBtn">PLAY</button>
+  <button onclick="startGame('pc')">PC MODE</button>
+  <button onclick="startGame('mobile')">MOBILE MODE</button>
 </div>
 
 <div id="hud">Ammo: 10 / 10</div>
 <div id="crosshair"></div>
 
-<button id="shootBtn" class="mobileBtn">🔫</button>
-<button id="jumpBtn" class="mobileBtn">⬆</button>
-<button id="adsBtn" class="mobileBtn">🎯</button>
+<button id="fwd" class="mobile">⬆</button>
+<button id="back" class="mobile">⬇</button>
+<button id="shoot" class="mobile">🔫</button>
+<button id="jump" class="mobile">⤴</button>
+<button id="reload" class="mobile">🔄</button>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
 <script>
-/* SCENE */
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x202020);
+let mode=null, ammo=10, maxAmmo=10, reloading=false;
+let move={f:false,b:false,l:false,r:false};
+let velocityY=0, onGround=true, pitch=0;
 
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(innerWidth, innerHeight);
-document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x202020);
 
-/* PLAYER */
-const player = new THREE.Object3D();
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,1000);
+const player=new THREE.Object3D();
+camera.position.y=1.6;
+player.add(camera);
 scene.add(player);
 
-const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
-camera.position.y = 1.6;
-player.add(camera);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
 
 /* LIGHT */
 scene.add(new THREE.HemisphereLight(0xffffff,0x444444,1));
-const sun = new THREE.DirectionalLight(0xffffff,0.8);
-sun.position.set(5,10,7);
+const sun=new THREE.DirectionalLight(0xffffff,0.8);
+sun.position.set(5,10,5);
 scene.add(sun);
 
 /* FLOOR */
-const floor = new THREE.Mesh(
+const floor=new THREE.Mesh(
   new THREE.PlaneGeometry(200,200),
   new THREE.MeshStandardMaterial({color:0x333333})
 );
-floor.rotation.x = -Math.PI/2;
+floor.rotation.x=-Math.PI/2;
 scene.add(floor);
 
-/* SIGMA GUN */
-const gun = new THREE.Group();
-const body = new THREE.Mesh(
-  new THREE.BoxGeometry(0.18,0.18,0.6),
+/* GUN (FULL) */
+const gun=new THREE.Group();
+const g1=new THREE.Mesh(
+  new THREE.BoxGeometry(0.25,0.2,0.6),
   new THREE.MeshStandardMaterial({color:0x111111})
 );
-body.position.z = -0.3;
-
-const barrel = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.03,0.03,0.6),
+const g2=new THREE.Mesh(
+  new THREE.BoxGeometry(0.15,0.15,0.4),
   new THREE.MeshStandardMaterial({color:0x000000})
 );
-barrel.rotation.x = Math.PI/2;
-barrel.position.z = -0.8;
-
-gun.add(body, barrel);
-gun.position.set(0.35,-0.35,-0.9);
+g2.position.z=-0.5;
+gun.add(g1,g2);
+gun.position.set(0.4,-0.35,-0.8);
 camera.add(gun);
 
 /* ENEMY */
-const enemy = new THREE.Mesh(
+const enemy=new THREE.Mesh(
   new THREE.BoxGeometry(1,2,1),
   new THREE.MeshStandardMaterial({color:0xff0000})
 );
 enemy.position.set(0,1,-15);
 scene.add(enemy);
-let enemyHealth = 3;
+let enemyHP=3;
 
-/* STATE */
-let playing=false;
-let ammo=10, maxAmmo=10, reloading=false;
-let velocityY=0, onGround=true;
-let pitch=0, ads=false;
-let moveForward=false, moveBack=false;
-
-/* MENU */
-playBtn.onclick=()=>{
+/* START */
+function startGame(m){
+  mode=m;
   menu.style.display="none";
-  document.body.requestPointerLock?.();
-  playing=true;
-};
+  if(mode==="pc") document.body.requestPointerLock();
+  if(mode==="pc") hideMobile();
+}
 
-/* PC LOOK */
-addEventListener("mousemove",e=>{
-  if(!playing) return;
-  player.rotation.y -= e.movementX*0.002;
-  pitch -= e.movementY*0.002;
-  pitch = Math.max(-Math.PI/2, Math.min(Math.PI/2, pitch));
-  camera.rotation.x = pitch;
-});
-
-/* MOBILE LOOK */
-let lastTouch=null;
-addEventListener("touchmove",e=>{
-  if(!playing) return;
-  const t=e.touches[0];
-  if(!lastTouch){ lastTouch=t; return; }
-  const dx=t.clientX-lastTouch.clientX;
-  const dy=t.clientY-lastTouch.clientY;
-  player.rotation.y -= dx*0.004;
-  pitch -= dy*0.004;
-  pitch = Math.max(-Math.PI/2, Math.min(Math.PI/2, pitch));
-  camera.rotation.x = pitch;
-  lastTouch=t;
-});
-addEventListener("touchend",()=>lastTouch=null);
-
-/* MOBILE MOVE */
-addEventListener("touchstart",e=>{
-  if(e.touches[0].clientX < innerWidth/2) moveForward=true;
-  else moveBack=true;
-});
-addEventListener("touchend",()=>{
-  moveForward=false;
-  moveBack=false;
-});
-
-/* BUTTONS */
-shootBtn.onclick=()=>shoot();
-jumpBtn.onclick=()=>{
-  if(onGround){ velocityY=0.18; onGround=false; }
-};
-adsBtn.onmousedown=()=>ads=true;
-adsBtn.onmouseup=()=>ads=false;
-adsBtn.ontouchstart=()=>ads=true;
-adsBtn.ontouchend=()=>ads=false;
-
-/* AMMO */
+/* HUD */
 function updateHUD(){
   hud.innerText=`Ammo: ${ammo}/${maxAmmo}`+(reloading?" (Reloading)":"");
 }
@@ -189,70 +138,109 @@ function shoot(){
 
   const dir=new THREE.Vector3();
   camera.getWorldDirection(dir);
-  const spawn=camera.getWorldPosition(new THREE.Vector3()).add(dir.clone().multiplyScalar(1));
+  const pos=camera.getWorldPosition(new THREE.Vector3()).add(dir.clone());
 
   const bullet=new THREE.Mesh(
     new THREE.SphereGeometry(0.05),
     new THREE.MeshBasicMaterial({color:0xffff00})
   );
-  bullet.position.copy(spawn);
+  bullet.position.copy(pos);
   scene.add(bullet);
 
-  if(new THREE.Raycaster(spawn,dir).intersectObject(enemy).length){
-    enemyHealth--;
-    if(enemyHealth<=0){
-      enemyHealth=3;
-      enemy.position.set((Math.random()-0.5)*30,1,-10-Math.random()*30);
+  if(new THREE.Raycaster(pos,dir).intersectObject(enemy).length){
+    enemyHP--;
+    if(enemyHP<=0){
+      enemyHP=3;
+      enemy.position.set((Math.random()-0.5)*30,1,-10);
     }
   }
 
   let life=0;
-  (function move(){
-    bullet.position.add(dir.clone().multiplyScalar(0.9));
-    if(++life<20) requestAnimationFrame(move);
+  (function fly(){
+    bullet.position.add(dir.clone().multiplyScalar(1));
+    if(++life<20) requestAnimationFrame(fly);
     else scene.remove(bullet);
   })();
+}
+
+/* RELOAD */
+function reload(){
+  if(reloading||ammo===maxAmmo) return;
+  reloading=true; updateHUD();
+  setTimeout(()=>{ ammo=maxAmmo; reloading=false; updateHUD(); },1000);
+}
+
+/* PC CONTROLS */
+addEventListener("keydown",e=>{
+  if(mode!=="pc") return;
+  if(e.key==="w") move.f=true;
+  if(e.key==="s") move.b=true;
+  if(e.key==="a") move.l=true;
+  if(e.key==="d") move.r=true;
+  if(e.key===" ") jump();
+  if(e.key==="r") reload();
+});
+addEventListener("keyup",e=>{
+  if(e.key==="w") move.f=false;
+  if(e.key==="s") move.b=false;
+  if(e.key==="a") move.l=false;
+  if(e.key==="d") move.r=false;
+});
+addEventListener("mousemove",e=>{
+  if(mode!=="pc") return;
+  player.rotation.y-=e.movementX*0.002;
+  pitch-=e.movementY*0.002;
+  pitch=Math.max(-1.5,Math.min(1.5,pitch));
+  camera.rotation.x=pitch;
+});
+addEventListener("mousedown",()=>mode==="pc"&&shoot());
+
+/* MOBILE */
+shoot.onclick=()=>shoot();
+reload.onclick=()=>reload();
+jump.onclick=()=>jump();
+fwd.ontouchstart=()=>move.f=true;
+back.ontouchstart=()=>move.b=true;
+addEventListener("touchend",()=>move.f=move.b=false);
+
+function hideMobile(){
+  document.querySelectorAll(".mobile").forEach(b=>b.style.display="none");
+}
+
+/* JUMP */
+function jump(){
+  if(onGround){
+    velocityY=0.2;
+    onGround=false;
+  }
 }
 
 /* LOOP */
 function animate(){
   requestAnimationFrame(animate);
 
-  if(playing){
-    const speed=0.1;
-    const fwd=new THREE.Vector3();
-    camera.getWorldDirection(fwd);
-    fwd.y=0; fwd.normalize();
+  const speed=0.1;
+  const dir=new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  dir.y=0; dir.normalize();
 
-    if(moveForward) player.position.add(fwd.clone().multiplyScalar(speed));
-    if(moveBack) player.position.add(fwd.clone().multiplyScalar(-speed));
+  if(move.f) player.position.add(dir.clone().multiplyScalar(speed));
+  if(move.b) player.position.add(dir.clone().multiplyScalar(-speed));
+  if(move.l) player.position.add(new THREE.Vector3(-dir.z,0,dir.x).multiplyScalar(speed));
+  if(move.r) player.position.add(new THREE.Vector3(dir.z,0,-dir.x).multiplyScalar(speed));
 
-    velocityY-=0.01;
-    player.position.y+=velocityY;
-    if(player.position.y<=0){
-      player.position.y=0; velocityY=0; onGround=true;
-    }
-
-    if(ads){
-      gun.position.lerp(new THREE.Vector3(0,-0.25,-0.7),0.2);
-      camera.fov=55;
-    }else{
-      gun.position.lerp(new THREE.Vector3(0.35,-0.35,-0.9),0.2);
-      camera.fov=75;
-    }
-    camera.updateProjectionMatrix();
+  velocityY-=0.01;
+  player.position.y+=velocityY;
+  if(player.position.y<=0){
+    player.position.y=0;
+    velocityY=0;
+    onGround=true;
   }
 
   renderer.render(scene,camera);
 }
 updateHUD();
 animate();
-
-addEventListener("resize",()=>{
-  camera.aspect=innerWidth/innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth,innerHeight);
-});
 </script>
 </body>
 </html>
